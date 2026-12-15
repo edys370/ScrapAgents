@@ -8,6 +8,7 @@ Supports two datasets driven by a single generic Airflow DAG:
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import urllib.request
@@ -339,7 +340,8 @@ def extract_rankings(
         records.append(
             {
                 "league": f"{cup}__{cp}",
-                "id": species_id,
+                "id": str(idx),
+                "species_id": species_id,
                 "rank": idx,
                 "name": str(row.get("speciesName") or meta.get("speciesName") or species_id),
                 "types": raw_types,
@@ -422,5 +424,5 @@ def main(argv: list[str] | None = None) -> int:
         limit=args.limit,
         runtime_url=args.runtime_url,
     )
-    print(json.dumps(receipt, ensure_ascii=False))
+    print(json.dumps(dataclasses.asdict(receipt), ensure_ascii=False))
     return 0

@@ -73,6 +73,20 @@ services:
       retries: 10
     networks: [scrapagents_net]
 
+  pgweb:
+    container_name: scrapagents-pgweb
+    image: sosedoff/pgweb:latest
+    command:
+      - --bind=0.0.0.0
+      - --listen=8081
+      - --url=postgres://${POSTGRES_USER:-scrapagents}:${POSTGRES_PASSWORD:-change-me-local-only}@postgres:5432/${POSTGRES_DB:-scrapagents}?sslmode=disable
+    ports:
+      - "127.0.0.1:${PGWEB_PORT:-8181}:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [scrapagents_net]
+
   rustfs:
     container_name: scrapagents-rustfs
     image: rustfs/rustfs:${RUSTFS_VERSION:-1.0.4}

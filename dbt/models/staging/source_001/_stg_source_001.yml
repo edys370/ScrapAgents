@@ -73,7 +73,12 @@ models:
     data_tests:
     - not_null
   - name: id
-    description: Stable PvPoke speciesId (e.g. melmetal, charizard, mimikyu, quagsire_shadow).
+    description: Ranking position identifier within the league ("1" to "200").
+    data_tests:
+    - not_null
+  - name: species_id
+    description: Stable PvPoke speciesId (e.g. melmetal, charizard, mimikyu, quagsire_shadow) used to
+      join with user inventory.
     data_tests:
     - not_null
   - name: rank

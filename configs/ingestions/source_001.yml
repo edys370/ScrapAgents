@@ -28,7 +28,7 @@ airflow:
       type: string
       default: "all__1500"
       title: "Liga / Copa"
-      description: "Selecciona la liga a ingestar (por defecto all__1500 = Liga Super / Great League)."
+      description: "Selecciona la liga a ingestar desde el menu desplegable (por defecto Liga Super / 1500)."
       enum:
         - "all__1500"
         - "all__2500"
@@ -46,6 +46,23 @@ airflow:
         - "gymbreakers__1500"
         - "little__500"
         - "catch__1500"
+      values_display:
+        all__1500: "Liga Super (Great League · 1500 CP)"
+        all__2500: "Liga Ultra (Ultra League · 2500 CP)"
+        all__10000: "Liga Master (Master League · Sin limite)"
+        mega__1500: "Mega Great League (1500 CP)"
+        mega__2500: "Mega Ultra League (2500 CP)"
+        mega__10000: "Mega Master League (Sin limite)"
+        mountain__1500: "Mountain Cup (1500 CP)"
+        holiday__1500: "Holiday Cup (1500 CP)"
+        euic2027__1500: "EUIC 2027 Championship Series Cup (1500 CP)"
+        spectral__1500: "Battle Frontier Spectral (1500 CP)"
+        cauldron__2500: "Battle Frontier Cauldron (2500 CP)"
+        battlefrontiermaster__10000: "Battle Frontier Master (Sin limite)"
+        paw__1500: "Paw Cup (1500 CP)"
+        gymbreakers__1500: "Gym Breakers Cup (1500 CP)"
+        little__500: "Little Cup (500 CP)"
+        catch__1500: "Catch Cup (1500 CP)"
     limit:
       type: integer
       default: 200

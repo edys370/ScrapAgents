@@ -22,6 +22,7 @@ records as (
 select
     (record ->> 'league')::text as league,
     (record ->> 'id')::text as id,
+    (record ->> 'species_id')::text as species_id,
     (record ->> 'rank')::bigint as rank,
     (record ->> 'name')::text as name,
     record -> 'types' as types,

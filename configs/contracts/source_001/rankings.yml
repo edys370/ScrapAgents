@@ -18,7 +18,11 @@ columns:
   - name: id
     type: string
     required: true
-    description: Stable PvPoke speciesId (e.g. melmetal, charizard, mimikyu, quagsire_shadow).
+    description: Ranking position identifier within the league ("1" to "200").
+  - name: species_id
+    type: string
+    required: true
+    description: Stable PvPoke speciesId (e.g. melmetal, charizard, mimikyu, quagsire_shadow) used to join with user inventory.
   - name: rank
     type: integer
     required: true

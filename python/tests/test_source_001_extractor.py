@@ -104,6 +104,9 @@ def test_extract_rankings_enriches_legacy_alternatives_and_special_mechanics():
     rows = extract_rankings(rankings, SAMPLE_GAMEMASTER, league_id="all__1500", limit=10)
     assert len(rows) == 2
     zard = rows[0]
+    assert zard["id"] == "1"
+    assert zard["species_id"] == "charizard"
+    assert zard["rank"] == 1
     assert zard["base_species_id"] == "charmander"
     assert zard["recommended_ivs"] == "5/14/15"
     assert zard["recommended_level"] == 19.0
@@ -112,6 +115,8 @@ def test_extract_rankings_enriches_legacy_alternatives_and_special_mechanics():
     assert "OVERHEAT" in zard["alternative_moves"]
 
     mimi = rows[1]
+    assert mimi["id"] == "2"
+    assert mimi["species_id"] == "mimikyu"
     assert mimi["special_mechanics"]["effect"] == "protect"
 
 
