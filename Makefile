@@ -28,8 +28,8 @@ COMPOSE ?= docker compose
 
 help:
 	@echo "make setup                         venv + dev and extractor dependencies"
-	@echo "make new-ingestion ID= TEAM= [DATASET=records] [TYPE=api|database|file|web]"
-	@echo "                                   design-time dossier in ingestions/<id>/"
+	@echo "make new-ingestion [ID=auto] [TYPE=auto|api|web|database|file] [DATASET=records]"
+	@echo "                                   design-time dossier in ingestions/<id>/ (agent picks api vs web)"
 	@echo "make check-gates                   human gates H1/H2/PR respected in every dossier"
 	@echo "make status|advance|review|probe ID=<id>   design-time workflow of one source (agents)"
 	@echo "make sign ID=<id> GATE=h1|h2|pr BY=<you>     HUMAN ONLY: sign a gate in your own terminal"
@@ -54,8 +54,7 @@ setup:
 	$(VPY) -m pip install -q -e ".[dev,extractors]"
 
 new-ingestion:
-	@test -n "$(ID)" -a -n "$(TEAM)" || { echo "usage: make new-ingestion ID=<id> TEAM=<team>"; exit 2; }
-	$(VPY) scripts/new_ingestion.py --id "$(ID)" --team "$(TEAM)" --dataset "$(or $(DATASET),records)" --type "$(or $(TYPE),api)"
+	$(VPY) scripts/new_ingestion.py $(if $(ID),--id "$(ID)",) $(if $(TEAM),--team "$(TEAM)",) --dataset "$(or $(DATASET),records)" --type "$(or $(TYPE),auto)"
 
 check-gates:
 	$(VPY) -m scrapagents.cli check-gates

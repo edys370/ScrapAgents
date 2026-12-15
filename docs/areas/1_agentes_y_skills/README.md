@@ -28,7 +28,7 @@ Toda nueva ingesta transcurre a través de una máquina de estados estricta:
 ```
 
 #### Comandos del Arnés de Diseño
-* **Iniciar nuevo dossier:** `make new-ingestion ID=<id> TEAM=sistemas_internos`
+* **Iniciar nuevo dossier:** `make new-ingestion [TYPE=auto|api|web]` (ID automático)
 * **Ver estado actual:** `make status ID=<id>`
 * **Avanzar de fase:** `make advance ID=<id>` (solo avanza si la evidencia requerida está completa y el gate firmado).
 * **Auditar blueprint:** `make review ID=<id>`
@@ -70,7 +70,7 @@ Every new institutional ingestion pipeline is built through a strict 5-phase sta
 ```
 
 #### Design Harness Commands
-* **Initialize new dossier:** `make new-ingestion ID=<id> TEAM=sistemas_internos`
+* **Initialize new dossier:** `make new-ingestion [TYPE=auto|api|web]` (automatic ID)
 * **Check dossier status:** `make status ID=<id>`
 * **Advance phase:** `make advance ID=<id>` (only proceeds when required evidence is complete and gates are signed).
 * **Run technical review:** `make review ID=<id>`

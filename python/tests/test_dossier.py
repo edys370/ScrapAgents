@@ -17,8 +17,20 @@ def _state(phase: str, **gates: dict) -> dict:
     return {"phase": phase, "gates": base}
 
 
+def test_create_dossier_auto_id_without_team(tmp_path):
+    first = create_dossier(root=tmp_path)
+    second = create_dossier(source_type="web", root=tmp_path)
+    assert first.name == "source_001"
+    assert second.name == "source_002"
+    state = load_dossier(first).state
+    assert "owning_team" not in state
+    assert state["source_type"] == "auto"
+    assert load_dossier(second).state["source_type"] == "web"
+    assert check_dossiers(tmp_path) == []
+
+
 def test_create_dossier_renders_valid_files(tmp_path):
-    path = create_dossier("demo_source", "iditi", root=tmp_path)
+    path = create_dossier("demo_source", root=tmp_path)
     assert {p.name for p in path.iterdir()} == {
         "state.yml",
         "discovery.md",

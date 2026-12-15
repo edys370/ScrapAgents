@@ -4,7 +4,7 @@
 source_system: {{ ingestion_id }}
 dataset: {{ dataset }}
 description: TODO what this dataset delivers.
-owner: data_team_{{ team }}
+owner: data_team_{{ team or "personal" }}
 grain: TODO one row per ...
 primary_key:
   - record_id

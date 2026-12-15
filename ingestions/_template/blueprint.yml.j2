@@ -1,12 +1,13 @@
 # Blueprint for `{{ ingestion_id }}`. Phase 3, closed by **Gate H2**.
 # Draft of what will become `configs/ingestions/{{ ingestion_id }}.yml` in this repository (phase 4).
-# The full file is generated there by `make new-ingestion ID={{ ingestion_id }} TEAM={{ team }}`;
-# this draft records only the decisions a human approves. Checked by `make review ID={{ ingestion_id }}`.
+# Checked by `make review ID={{ ingestion_id }}`.
 ingestion_id: {{ ingestion_id }}
 source_system: {{ ingestion_id }}
 source_type: {{ source_type }}
+{% if team %}
 owning_team: {{ team }}
 owner: data_team_{{ team }}
+{% endif %}
 display_name: {{ ingestion_id }}
 description: "TODO one sentence"
 datasets:

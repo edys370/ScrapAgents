@@ -72,15 +72,18 @@ def _identity(blueprint: dict[str, Any], dossier_dir: Path) -> list[str]:
         errors.append(f"source_system must be {ingestion_id!r} (naming convention)")
     if blueprint.get("source_type") not in SOURCE_TYPES:
         errors.append(f"source_type must be one of {', '.join(SOURCE_TYPES)}")
-    elif blueprint.get("source_type") != state.get("source_type"):
+    elif state.get("source_type") != "auto" and blueprint.get("source_type") != state.get(
+        "source_type"
+    ):
         errors.append("source_type differs from state.yml")
     team = blueprint.get("owning_team")
-    if team not in TEAMS:
-        errors.append(f"owning_team must be one of {', '.join(TEAMS)}")
-    elif team != state.get("owning_team"):
-        errors.append("owning_team differs from state.yml")
-    if blueprint.get("owner") != f"data_team_{team}":
-        errors.append(f"owner must be data_team_{team}")
+    if team is not None:
+        if team not in TEAMS:
+            errors.append(f"owning_team must be one of {', '.join(TEAMS)}")
+        elif state.get("owning_team") is not None and team != state.get("owning_team"):
+            errors.append("owning_team differs from state.yml")
+        if blueprint.get("owner") != f"data_team_{team}":
+            errors.append(f"owner must be data_team_{team}")
     for key in ("display_name", "description"):
         if not is_filled(str(blueprint.get(key) or "")):
             errors.append(f"{key} is missing or still a TODO")

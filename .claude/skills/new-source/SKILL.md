@@ -43,7 +43,7 @@ Prompt the user for:
 Once the inputs are gathered:
 1. Scaffold the dossier:
    ```bash
-   make new-ingestion ID=<id> TEAM=<team> TYPE=<type> DATASET=<dataset>
+   make new-ingestion [ID=<auto>] [TYPE=auto|api|web] [DATASET=<dataset>]
    ```
 2. Probe the target URLs using Obscura over CDP:
    ```bash

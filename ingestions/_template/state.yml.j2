@@ -2,7 +2,9 @@
 # Phases: discovery -> assessment -> (H1) -> blueprint -> (H2) -> implement -> verify -> (PR) -> done
 # Checked by `make check-gates`.
 ingestion_id: {{ ingestion_id }}
+{% if team %}
 owning_team: {{ team }}
+{% endif %}
 source_type: {{ source_type }}
 phase: discovery
 gates:

@@ -27,8 +27,10 @@ GATES = {
 }
 GATE_STATUSES = ("pending", "approved", "rejected")
 ID_RE = re.compile(r"^[a-z][a-z0-9_]*$")
+AUTO_ID_RE = re.compile(r"^source_(\d+)$")
 TEAMS = ("sistemas_internos", "iditi", "inteligencia_artificial", "seguridad_informacion")
 SOURCE_TYPES = ("api", "database", "file", "web")
+DEFAULT_SOURCE_TYPES = ("auto", *SOURCE_TYPES)
 TEMPLATE_FILES = {
     "state.yml.j2": "state.yml",
     "discovery.md.j2": "discovery.md",
@@ -48,26 +50,46 @@ class Dossier:
     state: dict[str, Any]
 
 
+def next_ingestion_id(root: Path | None = None, prefix: str = "source") -> str:
+    """Return the next automatic ingestion id (e.g. ``source_001``, ``source_002``)."""
+
+    base = root or INGESTIONS_DIR
+    highest = 0
+    if base.is_dir():
+        for entry in base.iterdir():
+            if not entry.is_dir() or entry.name.startswith("_"):
+                continue
+            match = AUTO_ID_RE.match(entry.name)
+            if match:
+                highest = max(highest, int(match.group(1)))
+    return f"{prefix}_{highest + 1:03d}"
+
+
 def create_dossier(
-    ingestion_id: str,
-    team: str,
+    ingestion_id: str | None = None,
+    team: str | None = None,
     *,
     dataset: str = "records",
-    source_type: str = "api",
+    source_type: str = "auto",
     root: Path | None = None,
     template_dir: Path | None = None,
 ) -> Path:
     """Render ``ingestions/_template`` into ``ingestions/<id>/`` and return its path."""
 
+    base = root or INGESTIONS_DIR
+    if ingestion_id is None or not str(ingestion_id).strip():
+        ingestion_id = next_ingestion_id(base)
     for label, value in (("ID", ingestion_id), ("DATASET", dataset)):
         if not ID_RE.match(value):
             raise DossierError(f"{label} '{value}' must match {ID_RE.pattern}")
-    if team not in TEAMS:
+    if team is not None and team not in TEAMS:
         raise DossierError(f"TEAM '{team}' must be one of: {', '.join(TEAMS)}")
-    if source_type not in SOURCE_TYPES:
-        raise DossierError(f"TYPE '{source_type}' must be one of: {', '.join(SOURCE_TYPES)}")
+    if source_type not in DEFAULT_SOURCE_TYPES:
+        raise DossierError(
+            f"TYPE '{source_type}' must be one of: {', '.join(DEFAULT_SOURCE_TYPES)}"
+        )
 
-    target = (root or INGESTIONS_DIR) / ingestion_id
+    target = base / ingestion_id
     if target.exists():
         raise DossierError(f"{target} already exists")
 

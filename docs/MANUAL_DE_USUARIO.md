@@ -113,7 +113,7 @@ Una vez plantados los cimientos en `Contex.md`, solo necesitas **proporcionar un
 #### Paso 1: Crear el Dossier de la Fuente
 Inicializa la estructura de trabajo para el nuevo portal:
 ```bash
-make new-ingestion ID=mi_portal TEAM=sistemas_internos TYPE=web
+make new-ingestion TYPE=auto
 ```
 *Esto crea la carpeta `ingestions/mi_portal/` con plantillas de `discovery.md`, `assessment.md`, `blueprint.yml` y `state.yml`.*
 
@@ -339,7 +339,7 @@ Once your foundations are laid in `Contex.md`, simply **pass a link (URL)** and 
 #### Step 1: Scaffold Source Dossier
 Initialize the workspace for the new target site:
 ```bash
-make new-ingestion ID=my_source TEAM=sistemas_internos TYPE=web
+make new-ingestion TYPE=auto
 ```
 
 #### Step 2: Pass the Link & Probe with Obscura (Discovery)

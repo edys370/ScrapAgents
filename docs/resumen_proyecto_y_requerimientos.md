@@ -299,7 +299,7 @@ Para operar el ciclo agéntico y de ingeniería de datos:
 
 ```bash
 # 1. Crear el dossier de una nueva fuente
-make new-ingestion ID=<id> TEAM=<equipo> TYPE=web DATASET=<dataset>
+make new-ingestion [TYPE=auto|api|web] [DATASET=<dataset>]
 
 # 2. Sondear el sitio web con Obscura (Agente source-scout)
 make probe ID=<id> URL="https://portal.com/convocatorias"

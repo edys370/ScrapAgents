@@ -25,7 +25,7 @@ Arnés de diseño y plataforma determinista de ingesta, normalización y goberna
 ```bash
 uv venv --python 3.13 .venv && uv pip install --python .venv/bin/python -e ".[dev,extractors]"
 make validate                                          # linter, pytest, cargo, compuertas, contratos
-make new-ingestion ID=world_bank TEAM=iditi            # crear nuevo dossier en ingestions/world_bank/
+make new-ingestion [TYPE=auto|api|web]                # crear nuevo dossier (id automático)
 make infra-up                                          # encender infraestructura Docker unificada
 make generate-dags && make airflow-parse               # generar y verificar DAGs declarativos YAML
 make smoke-f3                                          # prueba end-to-end completa F3/F4
@@ -60,7 +60,7 @@ Design-time harness and deterministic run-time data ingestion, normalization, an
 ```bash
 uv venv --python 3.13 .venv && uv pip install --python .venv/bin/python -e ".[dev,extractors]"
 make validate                                          # lint, pytest, cargo, gates, contracts, compose
-make new-ingestion ID=world_bank TEAM=iditi            # design-time dossier in ingestions/world_bank/
+make new-ingestion [TYPE=auto|api|web]                # design-time dossier (auto id, agent picks api vs web)
 make infra-up                                          # start unified Docker infrastructure
 make generate-dags && make airflow-parse               # compile and verify declarative YAML DAGs
 make smoke-f3                                          # F3/F4 end-to-end validation test

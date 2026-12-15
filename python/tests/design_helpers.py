@@ -33,6 +33,7 @@ def add_table_row(path: Path, header_prefix: str, cells: list[str]) -> None:
 
 def new_dossier(root: Path, ingestion_id: str = "acme_grants", **kwargs) -> Path:
     kwargs.setdefault("team", "iditi")
+    kwargs.setdefault("source_type", "api")
     return create_dossier(ingestion_id, root=root, **kwargs)
 
 

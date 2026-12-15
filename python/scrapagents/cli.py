@@ -25,8 +25,7 @@ from scrapagents.design.probes import append_rows, probe
 from scrapagents.design.review import write_review
 from scrapagents.design.sentinel import write_report
 from scrapagents.dossier import (
-    SOURCE_TYPES,
-    TEAMS,
+    DEFAULT_SOURCE_TYPES,
     DossierError,
     check_dossiers,
     check_producto_oi,
@@ -39,13 +38,18 @@ from scrapagents.runtime_client import HttpRuntimeClient
 
 def _new_ingestion(args: argparse.Namespace) -> int:
     try:
-        path = create_dossier(args.id, args.team, dataset=args.dataset, source_type=args.type)
+        path = create_dossier(
+            args.id,
+            args.team,
+            dataset=args.dataset,
+            source_type=args.type,
+        )
     except DossierError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     dossier = load_dossier(path)
     print(f"created {path} (phase: {dossier.state['phase']})")
-    print("next: fill discovery.md, then assessment.md, then ask a human for gate H1.")
+    print("next: fill discovery.md, then assessment.md, and let the agent pick api vs web.")
     return 0
 
 
@@ -317,10 +321,15 @@ def build_parser() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="command", required=True)
 
     new = sub.add_parser("new-ingestion", help="create the design-time dossier of a source")
-    new.add_argument("--id", required=True)
-    new.add_argument("--team", required=True, choices=TEAMS)
+    new.add_argument("--id", default=None, help="optional id; auto-generated source_NNN if omitted")
+    new.add_argument("--team", default=None, help="optional owning team (not required)")
     new.add_argument("--dataset", default="records")
-    new.add_argument("--type", default="api", choices=SOURCE_TYPES)
+    new.add_argument(
+        "--type",
+        default="auto",
+        choices=DEFAULT_SOURCE_TYPES,
+        help="source type; defaults to auto (agent chooses api or web during Discovery)",
+    )
     new.set_defaults(func=_new_ingestion)
 
     sub.add_parser("check-gates", help="verify human gates of every dossier").set_defaults(
