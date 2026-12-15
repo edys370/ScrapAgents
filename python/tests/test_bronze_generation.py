@@ -97,7 +97,7 @@ def test_every_contract_of_the_repository_generates_a_table():
     catalog = [
         (c.parent.name, c.stem) for c in iter_contract_files() if not c.parent.name.startswith("_")
     ]
-    assert ("idrc", "funding_opportunities") in catalog
+    assert ("source_001", "leagues") in catalog
     files, errors = generate([], catalog)
     assert errors == []
     registry = json.loads(files["registry.json"])["datasets"]

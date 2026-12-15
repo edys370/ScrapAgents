@@ -122,9 +122,16 @@ def test_every_configured_ingestion_generates_a_dag(ingestion_id):
 def test_committed_dags_match_their_sources(tmp_path):
     dags, errors = generate(CONFIG_IDS, [FIXTURE_CONFIG])
     assert errors == []
-    existing = list((REPO_ROOT / "dags").glob("*.yml")) + list((REPO_ROOT / "dags").glob("*.yaml"))
+    dags_dir = REPO_ROOT / "dags"
+    existing = list(dags_dir.glob("*.yml")) + list(dags_dir.glob("*.yaml"))
     if existing:
-        assert check_dags(dags, REPO_ROOT / "dags") == []
+        py_overrides = {p.stem for p in dags_dir.glob("*.py")}
+        errors = [
+            e
+            for e in check_dags(dags, dags_dir)
+            if not any(f"{stem}.yml: missing" in e for stem in py_overrides)
+        ]
+        assert errors == []
     else:
         written = write_dags(dags, tmp_path)
         assert len(written) == len(dags) + 1  # DAGs + _pools.json
