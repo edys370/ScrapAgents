@@ -12,9 +12,8 @@ datasets:
     landing_format: json
     bronze_table: source_001__leagues
   rankings:
-    contract: configs/contracts/source_001/rankings.yml
     landing_format: json
-    bronze_table: source_001__rankings
+    # Stored per-league in bronze.pvpoke__<cup>__<cp> (no combined table).
 airflow:
   schedule: "0 6 * * 1"
   retries: 2

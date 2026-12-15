@@ -87,19 +87,6 @@ CREATE TABLE IF NOT EXISTS bronze.source_001__leagues (
 );
 CREATE INDEX IF NOT EXISTS ix_source_001__leagues_batch ON bronze.source_001__leagues (_batch_id);
 
--- source_001/rankings (configs/contracts/source_001/rankings.yml); key: league, id
-CREATE TABLE IF NOT EXISTS bronze.source_001__rankings (
-    league TEXT NOT NULL,
-    id TEXT NOT NULL,
-    payload JSONB NOT NULL,
-    _ingested_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    _batch_id UUID NOT NULL,
-    _landing_uri TEXT NOT NULL,
-    _record_hash TEXT NOT NULL,
-    PRIMARY KEY (league, id, _batch_id)
-);
-CREATE INDEX IF NOT EXISTS ix_source_001__rankings_batch ON bronze.source_001__rankings (_batch_id);
-
 -- world_bank/opportunities (configs/contracts/world_bank/opportunities.yml); key: id
 CREATE TABLE IF NOT EXISTS bronze.world_bank__opportunities (
     id TEXT NOT NULL,
