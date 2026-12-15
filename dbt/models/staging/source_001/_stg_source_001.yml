@@ -73,7 +73,12 @@ models:
     data_tests:
     - not_null
   - name: id
-    description: Ranking position identifier within the league ("1" to "200").
+    description: Zero-padded Pokedex ID with variant suffix when needed to avoid Shadow/regional collisions
+      (e.g. 0660, 0195_shadow, 0038_alolan).
+    data_tests:
+    - not_null
+  - name: dex
+    description: National Pokedex number (e.g. 660 for Diggersby, 671 for Florges).
     data_tests:
     - not_null
   - name: species_id

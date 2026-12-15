@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import pytest
-from scrapagents.extractors.source_001 import (
+from scrapagents.extractors.source_001.extractor import (
+    compute_optimal_iv_level,
     compute_type_matchups,
     extract_leagues,
     extract_rankings,
+    league_table_name,
+    make_pokedex_id,
     parse_league_id,
     resolve_base_species,
 )
@@ -18,14 +21,22 @@ SAMPLE_GAMEMASTER = {
         {"title": "Custom Cup", "cup": "custom", "cp": 1500},
     ],
     "pokemon": [
-        {"speciesId": "charmander", "speciesName": "Charmander", "types": ["fire"], "family": {}},
         {
+            "dex": 4,
+            "speciesId": "charmander",
+            "speciesName": "Charmander",
+            "types": ["fire"],
+            "family": {},
+        },
+        {
+            "dex": 5,
             "speciesId": "charmeleon",
             "speciesName": "Charmeleon",
             "types": ["fire"],
             "family": {"parent": "charmander"},
         },
         {
+            "dex": 6,
             "speciesId": "charizard",
             "speciesName": "Charizard",
             "types": ["fire", "flying"],
@@ -34,6 +45,7 @@ SAMPLE_GAMEMASTER = {
             "family": {"parent": "charmeleon"},
         },
         {
+            "dex": 778,
             "speciesId": "mimikyu",
             "speciesName": "Mimikyu",
             "types": ["ghost", "fairy"],
@@ -104,7 +116,8 @@ def test_extract_rankings_enriches_legacy_alternatives_and_special_mechanics():
     rows = extract_rankings(rankings, SAMPLE_GAMEMASTER, league_id="all__1500", limit=10)
     assert len(rows) == 2
     zard = rows[0]
-    assert zard["id"] == "1"
+    assert zard["id"] == "0006"
+    assert zard["dex"] == 6
     assert zard["species_id"] == "charizard"
     assert zard["rank"] == 1
     assert zard["base_species_id"] == "charmander"
@@ -115,9 +128,23 @@ def test_extract_rankings_enriches_legacy_alternatives_and_special_mechanics():
     assert "OVERHEAT" in zard["alternative_moves"]
 
     mimi = rows[1]
-    assert mimi["id"] == "2"
+    assert mimi["id"] == "0778"
     assert mimi["species_id"] == "mimikyu"
     assert mimi["special_mechanics"]["effect"] == "protect"
+
+
+def test_pokedex_id_and_league_table_name():
+    assert make_pokedex_id(660, "diggersby") == "0660"
+    assert make_pokedex_id(195, "quagsire_shadow") == "0195_shadow"
+    assert make_pokedex_id(38, "ninetales_alolan_shadow") == "0038_alolan_shadow"
+    assert league_table_name("all__1500") == "pvpoke__all__1500"
+    assert league_table_name("mountain__1500") == "pvpoke__mountain__1500"
+
+
+def test_florges_optimal_great_league_level_is_17_5():
+    ivs, level = compute_optimal_iv_level({"atk": 212, "def": 244, "hp": 186}, 1500)
+    assert ivs is not None
+    assert level == 17.5
 
 
 def test_extract_rankings_caps_at_200():

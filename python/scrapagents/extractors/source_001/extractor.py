@@ -10,7 +10,9 @@ from __future__ import annotations
 import argparse
 import dataclasses
 import json
+import math
 import os
+import re
 import urllib.request
 from typing import Any
 
@@ -275,7 +277,197 @@ def extract_leagues(gamemaster: dict[str, Any]) -> list[dict[str, Any]]:
     return records
 
 
+# Official Pokemon GO CP Multipliers for levels 1.0 to 50.0 (step 0.5).
+CPM_BY_LEVEL: tuple[tuple[float, float], ...] = (
+    (1.0, 0.094),
+    (1.5, 0.1351374318),
+    (2.0, 0.16639787),
+    (2.5, 0.192650919),
+    (3.0, 0.21573247),
+    (3.5, 0.2365726613),
+    (4.0, 0.25572005),
+    (4.5, 0.2735303812),
+    (5.0, 0.29024988),
+    (5.5, 0.3060573775),
+    (6.0, 0.3210876),
+    (6.5, 0.3354450362),
+    (7.0, 0.34921268),
+    (7.5, 0.3624577511),
+    (8.0, 0.3752356),
+    (8.5, 0.387592416),
+    (9.0, 0.39956728),
+    (9.5, 0.4111935514),
+    (10.0, 0.4225),
+    (10.5, 0.4329264091),
+    (11.0, 0.44310755),
+    (11.5, 0.4530599591),
+    (12.0, 0.4627984),
+    (12.5, 0.472336093),
+    (13.0, 0.48168495),
+    (13.5, 0.4908558003),
+    (14.0, 0.49985844),
+    (14.5, 0.508701765),
+    (15.0, 0.51739395),
+    (15.5, 0.5259425113),
+    (16.0, 0.5343543),
+    (16.5, 0.5426357375),
+    (17.0, 0.5507927),
+    (17.5, 0.5588305862),
+    (18.0, 0.5667545),
+    (18.5, 0.57456913),
+    (19.0, 0.5822789),
+    (19.5, 0.5898879072),
+    (20.0, 0.5974),
+    (20.5, 0.6048236651),
+    (21.0, 0.6121573),
+    (21.5, 0.6194041216),
+    (22.0, 0.6265671),
+    (22.5, 0.6336491432),
+    (23.0, 0.64065295),
+    (23.5, 0.6475809666),
+    (24.0, 0.65443563),
+    (24.5, 0.6612192524),
+    (25.0, 0.667934),
+    (25.5, 0.6745818959),
+    (26.0, 0.6811649),
+    (26.5, 0.6876849038),
+    (27.0, 0.69414365),
+    (27.5, 0.70054287),
+    (28.0, 0.7068842),
+    (28.5, 0.7131691091),
+    (29.0, 0.7193991),
+    (29.5, 0.7255756136),
+    (30.0, 0.7317),
+    (30.5, 0.7347410093),
+    (31.0, 0.7377695),
+    (31.5, 0.7407855938),
+    (32.0, 0.74378943),
+    (32.5, 0.7467812109),
+    (33.0, 0.74976104),
+    (33.5, 0.7527290867),
+    (34.0, 0.7556855),
+    (34.5, 0.7586303683),
+    (35.0, 0.76156384),
+    (35.5, 0.7644860647),
+    (36.0, 0.76739717),
+    (36.5, 0.7702972656),
+    (37.0, 0.7731865),
+    (37.5, 0.7760649616),
+    (38.0, 0.77893275),
+    (38.5, 0.7817900548),
+    (39.0, 0.784637),
+    (39.5, 0.7874736075),
+    (40.0, 0.7903),
+    (40.5, 0.792803968),
+    (41.0, 0.79530001),
+    (41.5, 0.797800015),
+    (42.0, 0.8003),
+    (42.5, 0.802799995),
+    (43.0, 0.8053),
+    (43.5, 0.8078),
+    (44.0, 0.81029999),
+    (44.5, 0.812799985),
+    (45.0, 0.81529999),
+    (45.5, 0.81779999),
+    (46.0, 0.82029999),
+    (46.5, 0.82279999),
+    (47.0, 0.82529999),
+    (47.5, 0.82779999),
+    (48.0, 0.83029999),
+    (48.5, 0.83279999),
+    (49.0, 0.83529999),
+    (49.5, 0.83779999),
+    (50.0, 0.84029999),
+)
+_SAFE_IDENT_RE = re.compile(r"^[a-z0-9_]+$")
+
+
+def make_pokedex_id(dex: int | None, species_id: str) -> str:
+    """Format ID as zero-padded Pokedex number, preserving form/shadow suffix if any."""
+    if not dex:
+        return species_id
+    prefix = f"{int(dex):04d}"
+    if "_" in species_id:
+        _, suffix = species_id.split("_", 1)
+        return f"{prefix}_{suffix}"
+    return prefix
+
+
+def league_table_name(league_id: str) -> str:
+    """Return safe per-league PostgreSQL table name: ``pvpoke__<cup>__<cp>``."""
+    cup, cp = parse_league_id(league_id)
+    table = f"pvpoke__{cup}__{cp}"
+    if not _SAFE_IDENT_RE.match(table):
+        raise ValueError(f"unsafe league table name {table!r}")
+    return table
+
+
+def compute_optimal_iv_level(
+    base_stats: dict[str, Any] | None,
+    cp_cap: int,
+    *,
+    max_level: float = 50.0,
+) -> tuple[str | None, float | None]:
+    """Compute Rank #1 stat-product IV spread and exact level for ``cp_cap``."""
+    if not base_stats:
+        return None, None
+    b_atk = int(base_stats.get("atk") or 0)
+    b_def = int(base_stats.get("def") or 0)
+    b_hp = int(base_stats.get("hp") or 0)
+    if b_atk <= 0 or b_def <= 0 or b_hp <= 0:
+        return None, None
+    if cp_cap >= 10000:
+        return "15/15/15", max_level
+
+    best_product = -1.0
+    best_cp = -1
+    best_result: tuple[int, int, int, float] | None = None
+    levels = [(lv, cpm) for lv, cpm in CPM_BY_LEVEL if lv <= max_level]
+
+    for iv_a in range(16):
+        eff_a = b_atk + iv_a
+        for iv_d in range(16):
+            eff_d = b_def + iv_d
+            sqrt_d = math.sqrt(eff_d)
+            for iv_h in range(16):
+                eff_h = b_hp + iv_h
+                sqrt_h = math.sqrt(eff_h)
+                base_cp_factor = eff_a * sqrt_d * sqrt_h / 10.0
+                # Find highest level where CP <= cp_cap (binary search over CPM).
+                lo, hi = 0, len(levels) - 1
+                chosen = -1
+                while lo <= hi:
+                    mid = (lo + hi) // 2
+                    cpm = levels[mid][1]
+                    cp = max(10, int(math.floor(base_cp_factor * cpm * cpm)))
+                    if cp <= cp_cap:
+                        chosen = mid
+                        lo = mid + 1
+                    else:
+                        hi = mid - 1
+                if chosen < 0:
+                    continue
+                lv, cpm = levels[chosen]
+                cp = max(10, int(math.floor(base_cp_factor * cpm * cpm)))
+                hp_stat = max(10, int(math.floor(eff_h * cpm)))
+                product = (eff_a * cpm) * (eff_d * cpm) * hp_stat
+                if product > best_product or (
+                    math.isclose(product, best_product, rel_tol=1e-12) and cp > best_cp
+                ):
+                    best_product = product
+                    best_cp = cp
+                    best_result = (iv_a, iv_d, iv_h, lv)
+
+    if best_result is None:
+        return None, None
+    iv_a, iv_d, iv_h, lv = best_result
+    return f"{iv_a}/{iv_d}/{iv_h}", lv
+
+
 def _recommended_iv_level(entry: dict[str, Any], cp: int) -> tuple[str | None, float | None]:
+    opt_ivs, opt_level = compute_optimal_iv_level(entry.get("baseStats"), cp)
+    if opt_ivs is not None and opt_level is not None:
+        return opt_ivs, opt_level
     defaults = entry.get("defaultIVs") or {}
     spread = defaults.get(f"cp{cp}") or defaults.get("cp1500") or defaults.get("cp2500")
     if isinstance(spread, list) and len(spread) == 4:
@@ -337,10 +529,14 @@ def extract_rankings(
             if non_shadow in by_id:
                 base_id = resolve_base_species(non_shadow, by_id)
 
+        dex_num = int(meta["dex"]) if meta.get("dex") is not None else None
+        pokedex_id = make_pokedex_id(dex_num, species_id)
+
         records.append(
             {
                 "league": f"{cup}__{cp}",
-                "id": str(idx),
+                "id": pokedex_id,
+                "dex": dex_num,
                 "species_id": species_id,
                 "rank": idx,
                 "name": str(row.get("speciesName") or meta.get("speciesName") or species_id),
@@ -371,6 +567,131 @@ def _fetch_json(url: str, timeout: float = 30.0) -> Any:
         return json.loads(resp.read().decode("utf-8"))
 
 
+def _pg_dsn() -> str:
+    if url := os.environ.get("DATABASE_URL"):
+        return url
+    host = os.environ.get("POSTGRES_HOST", "postgres")
+    port = os.environ.get("POSTGRES_PORT", "5432")
+    db = os.environ.get("POSTGRES_DB", "scrapagents")
+    user = os.environ.get("POSTGRES_USER", "scrapagents")
+    password = os.environ.get("POSTGRES_PASSWORD", "change-me-local-only")
+    return f"postgresql://{user}:{password}@{host}:{port}/{db}"
+
+
+def sync_league_table(league_id: str, records: list[dict[str, Any]], dsn: str | None = None) -> int:
+    """Atomically create & sync ``bronze.pvpoke__<cup>__<cp>`` (upsert + delete missing IDs)."""
+    import psycopg2  # noqa: PLC0415
+
+    table = league_table_name(league_id)
+    conn = psycopg2.connect(dsn or _pg_dsn())
+    try:
+        with conn, conn.cursor() as cur:
+            cur.execute("CREATE SCHEMA IF NOT EXISTS bronze;")
+            cur.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS bronze.{table} (
+                    id TEXT PRIMARY KEY,
+                    dex INTEGER,
+                    species_id TEXT NOT NULL,
+                    rank INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    score DOUBLE PRECISION NOT NULL,
+                    is_shadow BOOLEAN NOT NULL,
+                    recommended_ivs TEXT,
+                    recommended_level DOUBLE PRECISION,
+                    base_species_id TEXT,
+                    fast_move TEXT NOT NULL,
+                    charged_moves JSONB NOT NULL,
+                    legacy_moves JSONB,
+                    alternative_moves JSONB,
+                    types JSONB NOT NULL,
+                    weaknesses JSONB,
+                    resistances JSONB,
+                    key_wins JSONB,
+                    key_losses JSONB,
+                    special_mechanics JSONB,
+                    source_url TEXT NOT NULL,
+                    payload JSONB NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            current_ids = [r["id"] for r in records]
+            upsert_sql = f"""
+                INSERT INTO bronze.{table} (
+                    id, dex, species_id, rank, name, score, is_shadow,
+                    recommended_ivs, recommended_level, base_species_id,
+                    fast_move, charged_moves, legacy_moves, alternative_moves,
+                    types, weaknesses, resistances, key_wins, key_losses,
+                    special_mechanics, source_url, payload, updated_at
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s,
+                    %s, %s::jsonb, %s::jsonb, %s::jsonb,
+                    %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb,
+                    %s::jsonb, %s, %s::jsonb, NOW()
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    dex = EXCLUDED.dex,
+                    species_id = EXCLUDED.species_id,
+                    rank = EXCLUDED.rank,
+                    name = EXCLUDED.name,
+                    score = EXCLUDED.score,
+                    is_shadow = EXCLUDED.is_shadow,
+                    recommended_ivs = EXCLUDED.recommended_ivs,
+                    recommended_level = EXCLUDED.recommended_level,
+                    base_species_id = EXCLUDED.base_species_id,
+                    fast_move = EXCLUDED.fast_move,
+                    charged_moves = EXCLUDED.charged_moves,
+                    legacy_moves = EXCLUDED.legacy_moves,
+                    alternative_moves = EXCLUDED.alternative_moves,
+                    types = EXCLUDED.types,
+                    weaknesses = EXCLUDED.weaknesses,
+                    resistances = EXCLUDED.resistances,
+                    key_wins = EXCLUDED.key_wins,
+                    key_losses = EXCLUDED.key_losses,
+                    special_mechanics = EXCLUDED.special_mechanics,
+                    source_url = EXCLUDED.source_url,
+                    payload = EXCLUDED.payload,
+                    updated_at = NOW();
+            """
+            for r in records:
+                cur.execute(
+                    upsert_sql,
+                    (
+                        r["id"],
+                        r["dex"],
+                        r["species_id"],
+                        r["rank"],
+                        r["name"],
+                        r["score"],
+                        r["is_shadow"],
+                        r["recommended_ivs"],
+                        r["recommended_level"],
+                        r["base_species_id"],
+                        r["fast_move"],
+                        json.dumps(r["charged_moves"], ensure_ascii=False),
+                        json.dumps(r["legacy_moves"], ensure_ascii=False),
+                        json.dumps(r["alternative_moves"], ensure_ascii=False),
+                        json.dumps(r["types"], ensure_ascii=False),
+                        json.dumps(r["weaknesses"], ensure_ascii=False),
+                        json.dumps(r["resistances"], ensure_ascii=False),
+                        json.dumps(r["key_wins"], ensure_ascii=False),
+                        json.dumps(r["key_losses"], ensure_ascii=False),
+                        json.dumps(r["special_mechanics"], ensure_ascii=False),
+                        r["source_url"],
+                        json.dumps(r, ensure_ascii=False),
+                    ),
+                )
+            cur.execute(
+                f"DELETE FROM bronze.{table} WHERE NOT (id = ANY(%s));",
+                (current_ids,),
+            )
+            return cur.rowcount
+    finally:
+        conn.close()
+
+
 def run(
     *,
     dataset: str,
@@ -380,6 +701,8 @@ def run(
     runtime_url: str,
 ) -> dict[str, Any]:
     gamemaster = _fetch_json(GAMEMASTER_URL)
+    deleted_rows = 0
+    synced_table: str | None = None
     if dataset == "leagues":
         records = extract_leagues(gamemaster)
         filename = "leagues.json"
@@ -388,19 +711,27 @@ def run(
         raw_rankings = _fetch_json(rankings_url(cup, cp))
         records = extract_rankings(raw_rankings, gamemaster, league_id=league, limit=limit)
         filename = f"rankings_{cup}_{cp}.json"
+        synced_table = f"bronze.{league_table_name(league)}"
     else:
         raise ValueError(f"unsupported dataset {dataset!r}; expected 'leagues' or 'rankings'")
 
     payload = json.dumps(records, ensure_ascii=False).encode("utf-8")
     client = HttpRuntimeClient(runtime_url)
-    return client.ingest(
-        SOURCE_ID,
-        dataset,
-        [payload],
-        ingest_date=ingest_date,
-        content_type="application/json",
-        filename=filename,
+    receipt = dataclasses.asdict(
+        client.ingest(
+            SOURCE_ID,
+            dataset,
+            [payload],
+            ingest_date=ingest_date,
+            content_type="application/json",
+            filename=filename,
+        )
     )
+    if synced_table:
+        deleted_rows = sync_league_table(league, records)
+        receipt["league_table"] = synced_table
+        receipt["league_deleted_rows"] = deleted_rows
+    return receipt
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -424,5 +755,5 @@ def main(argv: list[str] | None = None) -> int:
         limit=args.limit,
         runtime_url=args.runtime_url,
     )
-    print(json.dumps(dataclasses.asdict(receipt), ensure_ascii=False))
+    print(json.dumps(receipt, ensure_ascii=False))
     return 0

@@ -18,7 +18,11 @@ columns:
   - name: id
     type: string
     required: true
-    description: Ranking position identifier within the league ("1" to "200").
+    description: Zero-padded Pokedex ID with variant suffix when needed to avoid Shadow/regional collisions (e.g. 0660, 0195_shadow, 0038_alolan).
+  - name: dex
+    type: integer
+    required: true
+    description: National Pokedex number (e.g. 660 for Diggersby, 671 for Florges).
   - name: species_id
     type: string
     required: true
