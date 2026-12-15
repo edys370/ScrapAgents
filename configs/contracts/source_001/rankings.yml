@@ -1,0 +1,93 @@
+# Contract: source_001 / rankings
+# Top 200 Pokemon GO PvP rankings for a configurable PvPoke league enriched with gamemaster metadata.
+source_system: source_001
+dataset: rankings
+description: Top 200 Pokemon GO PvP ranking entries for a configurable PvPoke league enriched with gamemaster metadata (types, IVs, level, legacy moves, alternatives, pre-evolution, special mechanics, matchups, counters).
+owner: data_team_personal
+grain: one row per league and ranked Pokemon species variant (Top 200 per league)
+persistence:
+  mode: changes
+primary_key:
+  - league
+  - id
+columns:
+  - name: league
+    type: string
+    required: true
+    description: Configured PvPoke league identifier (e.g. all__1500, all__2500, all__10000, or cup__cp).
+  - name: id
+    type: string
+    required: true
+    description: Stable PvPoke speciesId (e.g. melmetal, charizard, mimikyu, quagsire_shadow).
+  - name: rank
+    type: integer
+    required: true
+    description: Ranking position within the league (1 to 200).
+  - name: name
+    type: string
+    required: true
+    description: Display species name including form or Shadow variant.
+  - name: types
+    type: json
+    required: true
+    description: Array of elemental type strings from gamemaster.
+  - name: score
+    type: number
+    required: true
+    description: Overall PvPoke league ranking score.
+  - name: is_shadow
+    type: boolean
+    required: true
+    description: True when the ranked entry is a Shadow variant.
+  - name: recommended_ivs
+    type: string
+    required: false
+    description: Default PvP IV spread for the league formatted as atk/def/sta (e.g. 5/14/15).
+  - name: recommended_level
+    type: number
+    required: false
+    description: Optimal level corresponding to recommended_ivs for the league.
+  - name: base_species_id
+    type: string
+    required: false
+    description: Earliest pre-evolution speciesId resolved from gamemaster family.parent chain (e.g. charmander for charizard).
+  - name: fast_move
+    type: string
+    required: true
+    description: Recommended fast move ID from PvPoke moveset.
+  - name: charged_moves
+    type: json
+    required: true
+    description: Array of recommended charged move IDs from PvPoke moveset.
+  - name: legacy_moves
+    type: json
+    required: false
+    description: Subset of recommended moves that require an Elite TM (from gamemaster eliteMoves).
+  - name: alternative_moves
+    type: json
+    required: false
+    description: Recommended non-legacy alternative moves from PvPoke usage data when a legacy move is present.
+  - name: weaknesses
+    type: json
+    required: false
+    description: Elemental types to which the Pokemon takes super-effective damage.
+  - name: resistances
+    type: json
+    required: false
+    description: Elemental types to which the Pokemon takes reduced damage.
+  - name: key_wins
+    type: json
+    required: false
+    description: Top favorable matchups with opponent speciesId and rating.
+  - name: key_losses
+    type: json
+    required: false
+    description: Top unfavorable counters with opponent speciesId and rating.
+  - name: special_mechanics
+    type: json
+    required: false
+    description: Special combat mechanics from gamemaster formChange (e.g. Mimikyu extra protect/disguise shield) when present.
+  - name: source_url
+    type: string
+    required: true
+    description: Permanent URL to the PvPoke ranking entry.

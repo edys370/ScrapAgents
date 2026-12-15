@@ -133,6 +133,10 @@ def build_dag(config: dict[str, Any], source_ref: str) -> GeneratedDag:
     if selector is not None and not (isinstance(selector, str) and _DBT_SELECTOR.match(selector)):
         raise DagGenerationError(f"{ingestion_id}: dbt.selector {selector!r} is not valid")
 
+    params = airflow.get("params")
+    if params is not None and not isinstance(params, dict):
+        raise DagGenerationError(f"{ingestion_id}: airflow.params must be a mapping")
+
     dag_id = f"ingest__{ingestion_id}"
     content = _ENV.get_template("dag.yml.j2").render(
         source_ref=source_ref,
@@ -143,6 +147,7 @@ def build_dag(config: dict[str, Any], source_ref: str) -> GeneratedDag:
         start_date=START_DATE,
         max_active_runs=max_runs,
         tags=tags,
+        params=params,
         bash_operator=BASH_OPERATOR,
         empty_operator=EMPTY_OPERATOR,
         retries=retries,

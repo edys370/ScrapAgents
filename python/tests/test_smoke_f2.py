@@ -74,7 +74,7 @@ def test_fixture_source_end_to_end(client):
 
     s3 = boto3.client(
         "s3",
-        endpoint_url=_env("S3_URL", "http://127.0.0.1:9000"),
+        endpoint_url=_env("S3_URL", "http://127.0.0.1:9100"),
         aws_access_key_id=_env("RUSTFS_ACCESS_KEY", "scrapagents"),
         aws_secret_access_key=_env("RUSTFS_SECRET_KEY", "change-me-local-only"),
         region_name="us-east-1",

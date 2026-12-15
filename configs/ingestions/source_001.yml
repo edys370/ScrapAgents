@@ -1,0 +1,67 @@
+# Generic PvPoke ingestion config: single DAG for all leagues (default: Liga Super / all__1500, Top 200).
+# Generated YAML DAG: dags/ingest__source_001.yml
+ingestion_id: source_001
+source_system: source_001
+source_type: api
+owning_team: sistemas_internos
+display_name: PvPoke Rankings
+description: "Ingesta generica de Pokemon GO PvP (pvpoke.com): catalogo rapido de ligas activas + Top 200 de la liga seleccionada (por defecto Liga Super all__1500)."
+datasets:
+  leagues:
+    contract: configs/contracts/source_001/leagues.yml
+    landing_format: json
+    bronze_table: source_001__leagues
+  rankings:
+    contract: configs/contracts/source_001/rankings.yml
+    landing_format: json
+    bronze_table: source_001__rankings
+airflow:
+  schedule: "0 6 * * 1"
+  retries: 2
+  retry_delay_minutes: 5
+  land_timeout_hours: 1
+  max_active_runs: 1
+  pool: source_001_source
+  pool_slots: 1
+  params:
+    league:
+      type: string
+      default: "all__1500"
+      title: "Liga / Copa"
+      description: "Selecciona la liga a ingestar (por defecto all__1500 = Liga Super / Great League)."
+      enum:
+        - "all__1500"
+        - "all__2500"
+        - "all__10000"
+        - "mega__1500"
+        - "mega__2500"
+        - "mega__10000"
+        - "mountain__1500"
+        - "holiday__1500"
+        - "euic2027__1500"
+        - "spectral__1500"
+        - "cauldron__2500"
+        - "battlefrontiermaster__10000"
+        - "paw__1500"
+        - "gymbreakers__1500"
+        - "little__500"
+        - "catch__1500"
+    limit:
+      type: integer
+      default: 200
+      minimum: 1
+      maximum: 200
+      title: "Limite Top N"
+      description: "Cantidad maxima de Pokemon a ingestar del ranking (maximo 200)."
+dbt:
+  selector: tag:source_source_001
+runtime:
+  extractor:
+    command: >-
+      python -m scrapagents.extractors.{ingestion_id}
+      --dataset {dataset}
+      --ingest-date {ingest_date}
+      --league "{{ params.league }}"
+      --limit "{{ params.limit }}"
+  triage:
+    binary_to_tika: []

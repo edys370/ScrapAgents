@@ -36,6 +36,19 @@
       ],
       "table": "most__funding_opportunities"
     },
+    "source_001/leagues": {
+      "keys": [
+        "league_id"
+      ],
+      "table": "source_001__leagues"
+    },
+    "source_001/rankings": {
+      "keys": [
+        "league",
+        "id"
+      ],
+      "table": "source_001__rankings"
+    },
     "world_bank/opportunities": {
       "keys": [
         "id"

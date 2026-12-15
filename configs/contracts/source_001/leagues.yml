@@ -1,0 +1,40 @@
+# Contract: source_001 / leagues
+# Fast catalog ingestion from pvpoke.com/data/gamemaster.json (formats + base open leagues).
+source_system: source_001
+dataset: leagues
+description: Available Pokemon GO PvP leagues and active cups from PvPoke gamemaster.json used to populate the Airflow DAG league selector.
+owner: data_team_personal
+grain: one row per selectable league/cup and CP cap combination
+persistence:
+  mode: changes
+primary_key:
+  - league_id
+columns:
+  - name: league_id
+    type: string
+    required: true
+    description: Unique selectable identifier formatted as <cup>__<cp> (e.g. all__1500, all__2500, all__10000, holiday__1500).
+  - name: title
+    type: string
+    required: true
+    description: Human-readable league or cup title (e.g. Great League, Holiday Cup).
+  - name: cup
+    type: string
+    required: true
+    description: PvPoke cup slug used in the rankings JSON URL.
+  - name: cp
+    type: integer
+    required: true
+    description: CP cap for the league (500, 1500, 2500, or 10000 for Master).
+  - name: rankings_url
+    type: string
+    required: true
+    description: Direct PvPoke static JSON URL for the league rankings.
+  - name: is_active
+    type: boolean
+    required: true
+    description: True when rankings are available (hideRankings is not true).
+  - name: rules
+    type: json
+    required: false
+    description: Optional array of eligibility rules from gamemaster formats.

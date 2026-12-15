@@ -9,6 +9,9 @@ start_date: {{ start_date }}
 catchup: false
 max_active_runs: {{ max_active_runs }}
 tags: {{ tags | j }}
+{% if params %}
+params: {{ params | j }}
+{% endif %}
 tasks:
   - id: runtime_ready
     uses: {{ bash_operator }}
