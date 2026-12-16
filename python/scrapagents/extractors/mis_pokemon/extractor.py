@@ -708,25 +708,60 @@ def _fetch_gamemaster(timeout: float = 30.0) -> dict[str, Any]:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _resolve_csv_path(csv_path: str) -> Path:
-    path = Path(csv_path)
-    if path.is_file():
-        return path
+def _resolve_csv_files(csv_path: str) -> list[Path]:
+    """Return CSV files oldest -> newest (latest defines box, older backfill moves)."""
     folder = Path(DEFAULT_CSV_DIR)
+    explicit = Path(csv_path)
+    if csv_path != DEFAULT_CSV_PATH and explicit.is_file():
+        return [explicit]
     if folder.is_dir():
-        csvs = sorted(folder.glob("*.csv"), key=lambda p: p.stat().st_mtime, reverse=True)
+        csvs = sorted(folder.glob("*.csv"), key=lambda p: p.stat().st_mtime)
         if csvs:
-            return csvs[0]
+            return csvs
+    if explicit.is_file():
+        return [explicit]
     raise FileNotFoundError(
         f"CSV not found at {csv_path}. Export your Calcy IV CSV into data/usuario/"
     )
 
 
+def merge_missing_moves(
+    latest_rows: list[dict[str, Any]],
+    older_batches: list[list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """Backfill empty fast/charged moves in ``latest_rows`` from older CSV exports."""
+    index: dict[tuple[str, bool, int], dict[str, Any]] = {}
+    for batch in older_batches:
+        for row in batch:
+            key = (row["species_id"], bool(row["is_shadow"]), int(row["cp"]))
+            prev = index.get(key)
+            if prev is None or (row["fast_move"] and row["charged_moves"]):
+                index[key] = row
+
+    for row in latest_rows:
+        if row["fast_move"] and row["charged_moves"]:
+            continue
+        key = (row["species_id"], bool(row["is_shadow"]), int(row["cp"]))
+        donor = index.get(key)
+        if not donor:
+            continue
+        if not row["fast_move"] and donor["fast_move"]:
+            row["fast_move"] = donor["fast_move"]
+        if not row["charged_moves"] and donor["charged_moves"]:
+            row["charged_moves"] = list(donor["charged_moves"])
+        if donor.get("legacy_moves"):
+            merged_legacy = list(dict.fromkeys([*row["legacy_moves"], *donor["legacy_moves"]]))
+            row["legacy_moves"] = merged_legacy
+            row["has_legacy_move"] = bool(merged_legacy)
+    return latest_rows
+
+
 def run(*, csv_path: str, ingest_date: str, runtime_url: str) -> dict[str, Any]:
-    path = _resolve_csv_path(csv_path)
-    csv_text = path.read_text(encoding="utf-8-sig")
+    files = _resolve_csv_files(csv_path)
     gamemaster = _fetch_gamemaster()
-    records = parse_csv_rows(csv_text, gamemaster)
+    parsed_batches = [parse_csv_rows(p.read_text(encoding="utf-8-sig"), gamemaster) for p in files]
+    records = merge_missing_moves(parsed_batches[-1], parsed_batches[:-1])
+    path = files[-1]
 
     payload = json.dumps(records, ensure_ascii=False).encode("utf-8")
     client = HttpRuntimeClient(runtime_url)
