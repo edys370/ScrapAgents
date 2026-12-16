@@ -355,7 +355,10 @@ def parse_csv_rows(
         if explicit_id:
             uid = explicit_id
         else:
-            sig = f"{species_id}|{int(is_shadow)}|{iv_atk}/{iv_def}/{iv_sta}|{level}|{cp}"
+            sig = (
+                f"{species_id}|{int(is_shadow)}|{iv_atk}/{iv_def}/{iv_sta}|"
+                f"{level}|{cp}|{fast_move}|{'+'.join(charged_moves)}"
+            )
             uid = hashlib.sha256(sig.encode("utf-8")).hexdigest()[:16]
             count = seen_ids.get(uid, 0) + 1
             seen_ids[uid] = count
@@ -679,7 +682,10 @@ def sync_inventory_and_products(
                         SELECT *
                         FROM gold.mis_pokemon mp
                         WHERE mp.evolution_chain ? g.species_id
-                        ORDER BY (mp.species_id = g.species_id) DESC, mp.cp DESC
+                        ORDER BY
+                            (mp.species_id = g.species_id) DESC,
+                            (NOT g.has_legacy_move OR mp.legacy_moves @> g.legacy_moves) DESC,
+                            mp.cp DESC
                         LIMIT 1
                     ) m ON TRUE
                     ORDER BY g.rank;
