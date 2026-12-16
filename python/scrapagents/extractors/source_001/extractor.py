@@ -578,15 +578,135 @@ def _pg_dsn() -> str:
     return f"postgresql://{user}:{password}@{host}:{port}/{db}"
 
 
+def _ensure_schemas(cur: Any) -> None:
+    for schema in ("bronze", "silver", "gold", "productos"):
+        cur.execute(f"CREATE SCHEMA IF NOT EXISTS {schema};")
+
+
+def sync_leagues_medallion(records: list[dict[str, Any]], dsn: str | None = None) -> dict[str, int]:
+    """Sync ``leagues`` catalog across ``bronze`` -> ``silver`` -> ``gold``."""
+    import psycopg2  # noqa: PLC0415
+
+    conn = psycopg2.connect(dsn or _pg_dsn())
+    try:
+        with conn, conn.cursor() as cur:
+            _ensure_schemas(cur)
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS silver.pvpoke__leagues (
+                    league_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    cup TEXT NOT NULL,
+                    cp INTEGER NOT NULL,
+                    rankings_url TEXT NOT NULL,
+                    is_active BOOLEAN NOT NULL,
+                    rules JSONB NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                """
+                CREATE TABLE IF NOT EXISTS gold.pvpoke__leagues (
+                    league_id TEXT PRIMARY KEY,
+                    title TEXT NOT NULL,
+                    cup TEXT NOT NULL,
+                    cp INTEGER NOT NULL,
+                    format_tier TEXT NOT NULL,
+                    rankings_url TEXT NOT NULL,
+                    rule_count INTEGER NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            ids = [r["league_id"] for r in records]
+            for r in records:
+                cur.execute(
+                    """
+                    INSERT INTO silver.pvpoke__leagues (
+                        league_id, title, cup, cp, rankings_url, is_active, rules, updated_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s::jsonb, NOW())
+                    ON CONFLICT (league_id) DO UPDATE SET
+                        title = EXCLUDED.title,
+                        cup = EXCLUDED.cup,
+                        cp = EXCLUDED.cp,
+                        rankings_url = EXCLUDED.rankings_url,
+                        is_active = EXCLUDED.is_active,
+                        rules = EXCLUDED.rules,
+                        updated_at = NOW();
+                    """,
+                    (
+                        r["league_id"],
+                        r["title"],
+                        r["cup"],
+                        r["cp"],
+                        r["rankings_url"],
+                        r["is_active"],
+                        json.dumps(r.get("rules") or [], ensure_ascii=False),
+                    ),
+                )
+                tier = (
+                    "little"
+                    if r["cp"] <= 500
+                    else "great"
+                    if r["cp"] <= 1500
+                    else "ultra"
+                    if r["cp"] <= 2500
+                    else "master"
+                )
+                cur.execute(
+                    """
+                    INSERT INTO gold.pvpoke__leagues (
+                        league_id, title, cup, cp, format_tier,
+                        rankings_url, rule_count, updated_at
+                    ) VALUES (%s, %s, %s, %s, %s, %s, %s, NOW())
+                    ON CONFLICT (league_id) DO UPDATE SET
+                        title = EXCLUDED.title,
+                        cup = EXCLUDED.cup,
+                        cp = EXCLUDED.cp,
+                        format_tier = EXCLUDED.format_tier,
+                        rankings_url = EXCLUDED.rankings_url,
+                        rule_count = EXCLUDED.rule_count,
+                        updated_at = NOW();
+                    """,
+                    (
+                        r["league_id"],
+                        r["title"],
+                        r["cup"],
+                        r["cp"],
+                        tier,
+                        r["rankings_url"],
+                        len(r.get("rules") or []),
+                    ),
+                )
+            cur.execute(
+                "DELETE FROM silver.pvpoke__leagues WHERE NOT (league_id = ANY(%s));",
+                (ids,),
+            )
+            cur.execute("DELETE FROM gold.pvpoke__leagues WHERE NOT (league_id = ANY(%s));", (ids,))
+            return {"silver_rows": len(records), "gold_rows": len(records)}
+    finally:
+        conn.close()
+
+
+def _format_acquisition_hint(r: dict[str, Any]) -> str:
+    base = str(r.get("base_species_id") or r["species_id"]).replace("_", " ")
+    ivs = r.get("recommended_ivs") or "?"
+    lv = r.get("recommended_level")
+    lv_str = f"{lv:g}" if isinstance(lv, (int, float)) else "?"
+    shadow_tag = " (Shadow)" if r.get("is_shadow") else ""
+    return f"{base}{shadow_tag} {ivs} lv {lv_str}"
+
+
 def sync_league_table(league_id: str, records: list[dict[str, Any]], dsn: str | None = None) -> int:
-    """Atomically create & sync ``bronze.pvpoke__<cup>__<cp>`` (upsert + delete missing IDs)."""
+    """Atomically sync ``bronze``, ``silver``, and ``gold`` tables for one league."""
     import psycopg2  # noqa: PLC0415
 
     table = league_table_name(league_id)
     conn = psycopg2.connect(dsn or _pg_dsn())
     try:
         with conn, conn.cursor() as cur:
-            cur.execute("CREATE SCHEMA IF NOT EXISTS bronze;")
+            _ensure_schemas(cur)
             cur.execute(
                 f"""
                 CREATE TABLE IF NOT EXISTS bronze.{table} (
@@ -616,8 +736,70 @@ def sync_league_table(league_id: str, records: list[dict[str, Any]], dsn: str | 
                 );
                 """
             )
+            cur.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS silver.{table} (
+                    id TEXT PRIMARY KEY,
+                    dex INTEGER,
+                    species_id TEXT NOT NULL,
+                    rank INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    score DOUBLE PRECISION NOT NULL,
+                    is_shadow BOOLEAN NOT NULL,
+                    recommended_ivs TEXT,
+                    recommended_level DOUBLE PRECISION,
+                    base_species_id TEXT,
+                    fast_move TEXT NOT NULL,
+                    charged_moves JSONB NOT NULL,
+                    legacy_moves JSONB NOT NULL,
+                    alternative_moves JSONB NOT NULL,
+                    types JSONB NOT NULL,
+                    weaknesses JSONB NOT NULL,
+                    resistances JSONB NOT NULL,
+                    key_wins JSONB NOT NULL,
+                    key_losses JSONB NOT NULL,
+                    special_mechanics JSONB,
+                    source_url TEXT NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
+            cur.execute(
+                f"""
+                CREATE TABLE IF NOT EXISTS gold.{table} (
+                    id TEXT PRIMARY KEY,
+                    dex INTEGER,
+                    species_id TEXT NOT NULL,
+                    rank INTEGER NOT NULL,
+                    name TEXT NOT NULL,
+                    score DOUBLE PRECISION NOT NULL,
+                    is_shadow BOOLEAN NOT NULL,
+                    recommended_ivs TEXT,
+                    recommended_level DOUBLE PRECISION,
+                    acquisition_hint TEXT NOT NULL,
+                    fast_move TEXT NOT NULL,
+                    charged_moves JSONB NOT NULL,
+                    has_legacy_move BOOLEAN NOT NULL,
+                    legacy_moves JSONB NOT NULL,
+                    alternative_moves JSONB NOT NULL,
+                    types JSONB NOT NULL,
+                    weaknesses JSONB NOT NULL,
+                    weakness_count INTEGER NOT NULL,
+                    resistances JSONB NOT NULL,
+                    resistance_count INTEGER NOT NULL,
+                    has_special_mechanic BOOLEAN NOT NULL,
+                    special_mechanics JSONB,
+                    top_win TEXT,
+                    top_counter TEXT,
+                    key_wins JSONB NOT NULL,
+                    key_losses JSONB NOT NULL,
+                    source_url TEXT NOT NULL,
+                    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """
+            )
             current_ids = [r["id"] for r in records]
-            upsert_sql = f"""
+            bronze_sql = f"""
                 INSERT INTO bronze.{table} (
                     id, dex, species_id, rank, name, score, is_shadow,
                     recommended_ivs, recommended_level, base_species_id,
@@ -655,9 +837,110 @@ def sync_league_table(league_id: str, records: list[dict[str, Any]], dsn: str | 
                     payload = EXCLUDED.payload,
                     updated_at = NOW();
             """
+            silver_sql = f"""
+                INSERT INTO silver.{table} (
+                    id, dex, species_id, rank, name, score, is_shadow,
+                    recommended_ivs, recommended_level, base_species_id,
+                    fast_move, charged_moves, legacy_moves, alternative_moves,
+                    types, weaknesses, resistances, key_wins, key_losses,
+                    special_mechanics, source_url, updated_at
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s,
+                    %s, %s::jsonb, %s::jsonb, %s::jsonb,
+                    %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb, %s::jsonb,
+                    %s::jsonb, %s, NOW()
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    dex = EXCLUDED.dex,
+                    species_id = EXCLUDED.species_id,
+                    rank = EXCLUDED.rank,
+                    name = EXCLUDED.name,
+                    score = EXCLUDED.score,
+                    is_shadow = EXCLUDED.is_shadow,
+                    recommended_ivs = EXCLUDED.recommended_ivs,
+                    recommended_level = EXCLUDED.recommended_level,
+                    base_species_id = EXCLUDED.base_species_id,
+                    fast_move = EXCLUDED.fast_move,
+                    charged_moves = EXCLUDED.charged_moves,
+                    legacy_moves = EXCLUDED.legacy_moves,
+                    alternative_moves = EXCLUDED.alternative_moves,
+                    types = EXCLUDED.types,
+                    weaknesses = EXCLUDED.weaknesses,
+                    resistances = EXCLUDED.resistances,
+                    key_wins = EXCLUDED.key_wins,
+                    key_losses = EXCLUDED.key_losses,
+                    special_mechanics = EXCLUDED.special_mechanics,
+                    source_url = EXCLUDED.source_url,
+                    updated_at = NOW();
+            """
+            gold_sql = f"""
+                INSERT INTO gold.{table} (
+                    id, dex, species_id, rank, name, score, is_shadow,
+                    recommended_ivs, recommended_level, acquisition_hint,
+                    fast_move, charged_moves, has_legacy_move, legacy_moves, alternative_moves,
+                    types, weaknesses, weakness_count, resistances, resistance_count,
+                    has_special_mechanic, special_mechanics, top_win, top_counter,
+                    key_wins, key_losses, source_url, updated_at
+                ) VALUES (
+                    %s, %s, %s, %s, %s, %s, %s,
+                    %s, %s, %s,
+                    %s, %s::jsonb, %s, %s::jsonb, %s::jsonb,
+                    %s::jsonb, %s::jsonb, %s, %s::jsonb, %s,
+                    %s, %s::jsonb, %s, %s,
+                    %s::jsonb, %s::jsonb, %s, NOW()
+                )
+                ON CONFLICT (id) DO UPDATE SET
+                    dex = EXCLUDED.dex,
+                    species_id = EXCLUDED.species_id,
+                    rank = EXCLUDED.rank,
+                    name = EXCLUDED.name,
+                    score = EXCLUDED.score,
+                    is_shadow = EXCLUDED.is_shadow,
+                    recommended_ivs = EXCLUDED.recommended_ivs,
+                    recommended_level = EXCLUDED.recommended_level,
+                    acquisition_hint = EXCLUDED.acquisition_hint,
+                    fast_move = EXCLUDED.fast_move,
+                    charged_moves = EXCLUDED.charged_moves,
+                    has_legacy_move = EXCLUDED.has_legacy_move,
+                    legacy_moves = EXCLUDED.legacy_moves,
+                    alternative_moves = EXCLUDED.alternative_moves,
+                    types = EXCLUDED.types,
+                    weaknesses = EXCLUDED.weaknesses,
+                    weakness_count = EXCLUDED.weakness_count,
+                    resistances = EXCLUDED.resistances,
+                    resistance_count = EXCLUDED.resistance_count,
+                    has_special_mechanic = EXCLUDED.has_special_mechanic,
+                    special_mechanics = EXCLUDED.special_mechanics,
+                    top_win = EXCLUDED.top_win,
+                    top_counter = EXCLUDED.top_counter,
+                    key_wins = EXCLUDED.key_wins,
+                    key_losses = EXCLUDED.key_losses,
+                    source_url = EXCLUDED.source_url,
+                    updated_at = NOW();
+            """
             for r in records:
+                charged_j = json.dumps(r["charged_moves"], ensure_ascii=False)
+                legacy_j = json.dumps(r["legacy_moves"], ensure_ascii=False)
+                alt_j = json.dumps(r["alternative_moves"], ensure_ascii=False)
+                types_j = json.dumps(r["types"], ensure_ascii=False)
+                weak_j = json.dumps(r["weaknesses"], ensure_ascii=False)
+                res_j = json.dumps(r["resistances"], ensure_ascii=False)
+                wins_j = json.dumps(r["key_wins"], ensure_ascii=False)
+                losses_j = json.dumps(r["key_losses"], ensure_ascii=False)
+                mech_j = json.dumps(r["special_mechanics"], ensure_ascii=False)
+                top_win = (
+                    str(r["key_wins"][0].get("opponent"))
+                    if r["key_wins"] and isinstance(r["key_wins"][0], dict)
+                    else None
+                )
+                top_counter = (
+                    str(r["key_losses"][0].get("opponent"))
+                    if r["key_losses"] and isinstance(r["key_losses"][0], dict)
+                    else None
+                )
                 cur.execute(
-                    upsert_sql,
+                    bronze_sql,
                     (
                         r["id"],
                         r["dex"],
@@ -670,24 +953,82 @@ def sync_league_table(league_id: str, records: list[dict[str, Any]], dsn: str | 
                         r["recommended_level"],
                         r["base_species_id"],
                         r["fast_move"],
-                        json.dumps(r["charged_moves"], ensure_ascii=False),
-                        json.dumps(r["legacy_moves"], ensure_ascii=False),
-                        json.dumps(r["alternative_moves"], ensure_ascii=False),
-                        json.dumps(r["types"], ensure_ascii=False),
-                        json.dumps(r["weaknesses"], ensure_ascii=False),
-                        json.dumps(r["resistances"], ensure_ascii=False),
-                        json.dumps(r["key_wins"], ensure_ascii=False),
-                        json.dumps(r["key_losses"], ensure_ascii=False),
-                        json.dumps(r["special_mechanics"], ensure_ascii=False),
+                        charged_j,
+                        legacy_j,
+                        alt_j,
+                        types_j,
+                        weak_j,
+                        res_j,
+                        wins_j,
+                        losses_j,
+                        mech_j,
                         r["source_url"],
                         json.dumps(r, ensure_ascii=False),
                     ),
                 )
-            cur.execute(
-                f"DELETE FROM bronze.{table} WHERE NOT (id = ANY(%s));",
-                (current_ids,),
-            )
-            return cur.rowcount
+                cur.execute(
+                    silver_sql,
+                    (
+                        r["id"],
+                        r["dex"],
+                        r["species_id"],
+                        r["rank"],
+                        r["name"],
+                        r["score"],
+                        r["is_shadow"],
+                        r["recommended_ivs"],
+                        r["recommended_level"],
+                        r["base_species_id"],
+                        r["fast_move"],
+                        charged_j,
+                        legacy_j,
+                        alt_j,
+                        types_j,
+                        weak_j,
+                        res_j,
+                        wins_j,
+                        losses_j,
+                        mech_j,
+                        r["source_url"],
+                    ),
+                )
+                cur.execute(
+                    gold_sql,
+                    (
+                        r["id"],
+                        r["dex"],
+                        r["species_id"],
+                        r["rank"],
+                        r["name"],
+                        r["score"],
+                        r["is_shadow"],
+                        r["recommended_ivs"],
+                        r["recommended_level"],
+                        _format_acquisition_hint(r),
+                        r["fast_move"],
+                        charged_j,
+                        bool(r["legacy_moves"]),
+                        legacy_j,
+                        alt_j,
+                        types_j,
+                        weak_j,
+                        len(r["weaknesses"]),
+                        res_j,
+                        len(r["resistances"]),
+                        r["special_mechanics"] is not None,
+                        mech_j,
+                        top_win,
+                        top_counter,
+                        wins_j,
+                        losses_j,
+                        r["source_url"],
+                    ),
+                )
+            cur.execute(f"DELETE FROM bronze.{table} WHERE NOT (id = ANY(%s));", (current_ids,))
+            deleted = cur.rowcount
+            cur.execute(f"DELETE FROM silver.{table} WHERE NOT (id = ANY(%s));", (current_ids,))
+            cur.execute(f"DELETE FROM gold.{table} WHERE NOT (id = ANY(%s));", (current_ids,))
+            return deleted
     finally:
         conn.close()
 
@@ -730,7 +1071,14 @@ def run(
     if synced_table:
         deleted_rows = sync_league_table(league, records)
         receipt["league_table"] = synced_table
+        receipt["silver_table"] = synced_table.replace("bronze.", "silver.", 1)
+        receipt["gold_table"] = synced_table.replace("bronze.", "gold.", 1)
         receipt["league_deleted_rows"] = deleted_rows
+    elif dataset == "leagues":
+        counts = sync_leagues_medallion(records)
+        receipt["silver_table"] = "silver.pvpoke__leagues"
+        receipt["gold_table"] = "gold.pvpoke__leagues"
+        receipt.update(counts)
     return receipt
 
 

@@ -47,6 +47,7 @@ x-airflow: &airflow
     # Live code + contracts: extractors and configs change often; deps stay in the image.
     - ./python:/opt/scrapagents/src:ro
     - ./configs:/opt/scrapagents/configs:ro
+    - ./data:/opt/scrapagents/data:ro
     - airflow_logs:/opt/airflow/logs
   networks: [scrapagents_net]
 

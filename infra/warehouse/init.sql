@@ -2,6 +2,9 @@
 -- configs/contracts (bronze/tables.sql, `make generate-bronze`) and applied by scripts/apply_bronze.sh.
 
 CREATE SCHEMA IF NOT EXISTS bronze;
+CREATE SCHEMA IF NOT EXISTS silver;
+CREATE SCHEMA IF NOT EXISTS gold;
+CREATE SCHEMA IF NOT EXISTS productos;
 CREATE SCHEMA IF NOT EXISTS bronze_quarantine;
 
 -- Typed bronze tables (bronze.<source>__<dataset>) are generated from the data contracts:

@@ -8,14 +8,13 @@ test-paths: [tests]
 macro-paths: [macros]
 clean-targets: [target, dbt_packages]
 
-# Five-layer lineage: Landing (RustFS) -> bronze (PostgreSQL) -> staging -> intermediate -> Producto OI.
-# Staging and intermediate models are generated from data contracts (`make generate-dbt`).
+# Medallion lineage: Landing (RustFS) -> bronze -> silver -> gold -> productos.
 models:
   scrapagents_oi:
     +materialized: table
     staging:
-      +schema: staging
+      +schema: silver
     intermediate:
-      +schema: intermediate
+      +schema: gold
     producto_oi:
-      +schema: producto_oi
+      +schema: productos
