@@ -27,6 +27,7 @@ from scrapagents.runtime_client import HttpRuntimeClient
 SOURCE_ID = "mis_pokemon"
 DATASET = "inventory"
 DEFAULT_CSV_PATH = "/opt/scrapagents/data/usuario/mis_pokemon.csv"
+DEFAULT_CSV_DIR = "/opt/scrapagents/data/usuario"
 
 _FORM_ALIASES = {
     "alola": "alolan",
@@ -38,7 +39,130 @@ _FORM_ALIASES = {
     "paldea": "paldean",
     "paldean": "paldean",
 }
+_STRIP_NAME_SUFFIXES = ("_encubierta", "_disguised", "_forma_normal", "_normal")
 _SAFE_TABLE_RE = re.compile(r"^pvpoke__[a-z0-9_]+__[0-9]+$")
+
+# Official numeric move IDs from Calcy IV ("Fast move (ID)" / "Special move (ID)") -> PvPoke moveId.
+CALCY_MOVE_ID_MAP: dict[str, str] = {
+    "0": "WRAP",
+    "1": "HYPER_BEAM",
+    "3": "SLUDGE",
+    "7": "FLAMETHROWER",
+    "11": "EARTHQUAKE",
+    "12": "STONE_EDGE",
+    "13": "ICE_PUNCH",
+    "15": "DISCHARGE",
+    "17": "DRILL_PECK",
+    "18": "ICE_BEAM",
+    "19": "BLIZZARD",
+    "22": "DRILL_RUN",
+    "25": "BUG_BUZZ",
+    "27": "NIGHT_SLASH",
+    "28": "BUBBLE_BEAM",
+    "31": "AQUA_JET",
+    "32": "AQUA_TAIL",
+    "33": "SEED_BOMB",
+    "34": "PSYSHOCK",
+    "36": "ROCK_TOMB",
+    "37": "ROCK_SLIDE",
+    "39": "SHADOW_SNEAK",
+    "41": "OMINOUS_WIND",
+    "42": "SHADOW_BALL",
+    "46": "THUNDER_PUNCH",
+    "47": "THUNDER",
+    "48": "THUNDERBOLT",
+    "49": "TWISTER",
+    "50": "DRAGON_PULSE",
+    "51": "DRAGON_CLAW",
+    "52": "DISARMING_VOICE",
+    "55": "MOONBLAST",
+    "56": "PLAY_ROUGH",
+    "59": "SLUDGE_WAVE",
+    "62": "BULLDOZE",
+    "63": "MUD_BOMB",
+    "65": "X_SCISSOR",
+    "66": "FLAME_CHARGE",
+    "69": "BRINE",
+    "70": "WATER_PULSE",
+    "71": "SCALD",
+    "75": "ICY_WIND",
+    "77": "FIRE_PUNCH",
+    "80": "POWER_WHIP",
+    "84": "SWIFT",
+    "87": "HYPER_FANG",
+    "88": "BODY_SLAM",
+    "95": "FURY_CUTTER",
+    "96": "BUG_BITE",
+    "98": "SUCKER_PUNCH",
+    "99": "DRAGON_BREATH",
+    "100": "THUNDER_SHOCK",
+    "101": "SPARK",
+    "102": "LOW_KICK",
+    "104": "EMBER",
+    "105": "WING_ATTACK",
+    "106": "PECK",
+    "108": "SHADOW_CLAW",
+    "111": "MUD_SHOT",
+    "114": "QUICK_ATTACK",
+    "119": "POISON_JAB",
+    "120": "ACID",
+    "125": "WATER_GUN",
+    "130": "CONFUSION",
+    "131": "POISON_STING",
+    "132": "BUBBLE",
+    "138": "COUNTER",
+    "139": "POWDER_SNOW",
+    "140": "CLOSE_COMBAT",
+    "141": "DYNAMIC_PUNCH",
+    "145": "VOLT_SWITCH",
+    "150": "AIR_SLASH",
+    "151": "BRAVE_BIRD",
+    "152": "SKY_ATTACK",
+    "153": "SAND_TOMB",
+    "158": "ASTONISH",
+    "159": "HEX",
+    "161": "IRON_TAIL",
+    "165": "OVERHEAT",
+    "166": "BULLET_SEED",
+    "167": "GRASS_KNOT",
+    "168": "ENERGY_BALL",
+    "174": "CRUNCH",
+    "175": "FOUL_PLAY",
+    "178": "WATERFALL",
+    "179": "SURF",
+    "187": "WEATHER_BALL_WATER",
+    "188": "WEATHER_BALL_ICE",
+    "190": "WEATHER_BALL_ROCK",
+    "191": "FRENZY_PLANT",
+    "193": "BLAST_BURN",
+    "194": "HYDRO_CANNON",
+    "196": "METEOR_MASH",
+    "197": "SKULL_BASH",
+    "198": "ACID_SPRAY",
+    "199": "EARTH_POWER",
+    "205": "SUPER_POWER",
+    "233": "CHARM",
+    "240": "ICE_FANG",
+    "244": "AURA_SPHERE",
+    "254": "FLY",
+    "259": "INCINERATE",
+    "263": "FAIRY_WIND",
+    "267": "ICICLE_SPEAR",
+    "277": "ROLLOUT",
+    "279": "BRUTAL_SWING",
+    "292": "MYSTICAL_FIRE",
+    "293": "LIQUIDATION",
+    "294": "LEAFAGE",
+    "297": "WATER_SHURIKEN",
+    "301": "TRAILBLAZE",
+    "312": "PSYWAVE",
+    "313": "METAL_SOUND",
+    "319": "SPARKLING_ARIA",
+    "322": "RAGE_FIST",
+    "326": "TORCH_SONG",
+    "342": "GIGATON_HAMMER",
+    "345": "SWIFT",
+}
 
 
 def _slug(value: str) -> str:
@@ -60,9 +184,9 @@ def _parse_bool(raw: Any) -> bool:
 
 def _parse_int(raw: Any, default: int = 0) -> int:
     text = str(raw or "").strip()
-    if not text:
+    if not text or text == "-":
         return default
-    return int(float(text.replace(",", ".")))
+    return int(round(float(text.replace(",", "."))))
 
 
 def _parse_float(raw: Any, default: float | None = None) -> float | None:
@@ -89,14 +213,26 @@ def normalize_species_id(
         if base.endswith(suffix):
             base = base.removesuffix(suffix)
             is_shadow = True
+    for strip_suf in _STRIP_NAME_SUFFIXES:
+        if base.endswith(strip_suf):
+            base = base.removesuffix(strip_suf)
 
     form_slug = _slug(form)
+    if form_slug.isdigit():
+        form_slug = ""
     form_slug = _FORM_ALIASES.get(form_slug, form_slug)
+
     candidates: list[str] = []
     if form_slug and form_slug not in {"normal", "standard", "none"}:
         if is_shadow:
             candidates.append(f"{base}_{form_slug}_shadow")
         candidates.append(f"{base}_{form_slug}")
+    for region_raw, region_norm in _FORM_ALIASES.items():
+        if base.endswith(f"_{region_raw}"):
+            stem = base.removesuffix(f"_{region_raw}")
+            if is_shadow:
+                candidates.append(f"{stem}_{region_norm}_shadow")
+            candidates.append(f"{stem}_{region_norm}")
     if is_shadow:
         candidates.append(f"{base}_shadow")
     candidates.append(base)
@@ -157,8 +293,15 @@ def parse_csv_rows(
         if not name:
             continue
         form = _pick(row, "Form", "Forma")
+        shadow_form = _pick(row, "ShadowForm")
         shadow_raw = _pick(row, "Shadow", "is_shadow", "Oscuro")
-        is_shadow = _parse_bool(shadow_raw) or "(shadow)" in name.lower()
+        # In Calcy IV exports: ShadowForm == "2" is Shadow, "1" is Normal.
+        is_shadow = (
+            shadow_form == "2"
+            or _parse_bool(shadow_raw)
+            or "(shadow)" in name.lower()
+            or " oscuro" in name.lower()
+        )
         species_id = normalize_species_id(name, form=form, is_shadow=is_shadow, by_id=by_id)
         if species_id.endswith("_shadow"):
             is_shadow = True
@@ -167,23 +310,41 @@ def parse_csv_rows(
         dex_str = _pick(row, "Nr", "Dex", "Pokedex", "dex_number")
         dex = int(meta["dex"]) if meta.get("dex") is not None else (_parse_int(dex_str) or None)
 
-        iv_atk = _parse_int(_pick(row, "Atk IV", "iv_atk", "atk", "Attack"))
-        iv_def = _parse_int(_pick(row, "Def IV", "iv_def", "def", "Defense"))
-        iv_sta = _parse_int(_pick(row, "Sta IV", "iv_sta", "sta", "HP", "Stamina"))
+        iv_atk = _parse_int(_pick(row, "Atk IV", "ØATT IV", "iv_atk", "atk", "Attack"))
+        iv_def = _parse_int(_pick(row, "Def IV", "ØDEF IV", "iv_def", "def", "Defense"))
+        iv_sta = _parse_int(_pick(row, "Sta IV", "ØHP IV", "iv_sta", "sta", "HP", "Stamina"))
         level = _parse_float(_pick(row, "Level", "level", "lv", "Nivel"))
         cp = _parse_int(_pick(row, "CP", "cp"))
 
+        fast_id = _pick(row, "Fast move (ID)")
         fast_raw = _pick(row, "Fast move", "fast_move", "Quick move", "Ataque rapido")
-        fast_move = normalize_move_id(fast_raw) if fast_raw else ""
+        if fast_id in CALCY_MOVE_ID_MAP:
+            fast_move = CALCY_MOVE_ID_MAP[fast_id]
+        else:
+            fast_move = normalize_move_id(fast_raw) if fast_raw and fast_raw != "-" else ""
 
         charged_raw = _pick(row, "charged_moves", "Ataques cargados")
         if charged_raw and ("|" in charged_raw or ";" in charged_raw or "," in charged_raw):
             parts = [p.strip() for p in re.split(r"[|;,]", charged_raw) if p.strip()]
             charged_moves = [normalize_move_id(p) for p in parts]
         else:
-            c1 = _pick(row, "Special move", "charged_move_1", "Charge move 1", "Cargado 1")
-            c2 = _pick(row, "Special move 2", "charged_move_2", "Charge move 2", "Cargado 2")
-            charged_moves = [normalize_move_id(m) for m in (c1, c2) if m]
+            charged_moves = []
+            for m_col, id_col in (
+                (
+                    ("Special move", "charged_move_1", "Charge move 1", "Cargado 1"),
+                    "Special move (ID)",
+                ),
+                (
+                    ("Special move 2", "charged_move_2", "Charge move 2", "Cargado 2"),
+                    "Special move 2 (ID)",
+                ),
+            ):
+                mid = _pick(row, id_col)
+                mname = _pick(row, *m_col)
+                if mid in CALCY_MOVE_ID_MAP:
+                    charged_moves.append(CALCY_MOVE_ID_MAP[mid])
+                elif mname and mname != "-":
+                    charged_moves.append(normalize_move_id(mname))
 
         elite = set(meta.get("eliteMoves") or [])
         all_moves = ([fast_move] if fast_move else []) + charged_moves
@@ -541,12 +702,22 @@ def _fetch_gamemaster(timeout: float = 30.0) -> dict[str, Any]:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def run(*, csv_path: str, ingest_date: str, runtime_url: str) -> dict[str, Any]:
+def _resolve_csv_path(csv_path: str) -> Path:
     path = Path(csv_path)
-    if not path.is_file():
-        raise FileNotFoundError(
-            f"CSV not found at {csv_path}. Export your Calcy IV CSV to data/usuario/mis_pokemon.csv"
-        )
+    if path.is_file():
+        return path
+    folder = Path(DEFAULT_CSV_DIR)
+    if folder.is_dir():
+        csvs = sorted(folder.glob("*.csv"), key=lambda p: p.stat().st_mtime, reverse=True)
+        if csvs:
+            return csvs[0]
+    raise FileNotFoundError(
+        f"CSV not found at {csv_path}. Export your Calcy IV CSV into data/usuario/"
+    )
+
+
+def run(*, csv_path: str, ingest_date: str, runtime_url: str) -> dict[str, Any]:
+    path = _resolve_csv_path(csv_path)
     csv_text = path.read_text(encoding="utf-8-sig")
     gamemaster = _fetch_gamemaster()
     records = parse_csv_rows(csv_text, gamemaster)
